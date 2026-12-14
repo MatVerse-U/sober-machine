@@ -1,0 +1,18 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="ADAPA PHOENIX Preflight" Manufacturer="MatVerse" Version="1.0.0" UpgradeCode="65B7D1C3-C3A6-4D1D-B813-E7E303C964A6" Scope="perMachine">
+    <MajorUpgrade DowngradeErrorMessage="A newer version is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="MatVerseFolder" Name="MatVerse">
+        <Directory Id="INSTALLFOLDER" Name="ADAPA-PHOENIX">
+          <Component Id="Script" Guid="*"><File Id="PhoenixScript" Source="phoenix.ps1" KeyPath="yes"/></Component>
+          <Component Id="Launcher" Guid="*"><File Id="PhoenixLauncher" Source="ABRIR_PHOENIX.bat" KeyPath="yes"/></Component>
+          <Component Id="Documentation" Guid="*"><File Id="PhoenixReadme" Source="README.md" KeyPath="yes"/></Component>
+        </Directory>
+      </Directory>
+    </StandardDirectory>
+    <Feature Id="Main" Title="ADAPA PHOENIX" Level="1">
+      <ComponentRef Id="Script"/><ComponentRef Id="Launcher"/><ComponentRef Id="Documentation"/>
+    </Feature>
+  </Package>
+</Wix>

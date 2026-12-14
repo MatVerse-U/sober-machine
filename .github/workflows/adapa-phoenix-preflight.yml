@@ -1,0 +1,98 @@
+name: ADAPA Phoenix preflight checks
+on:
+  push:
+    branches: ['adapa/phoenix-public-v1']
+    paths:
+      - 'adapa/phoenix/**'
+      - '.github/workflows/adapa-phoenix-preflight.yml'
+  pull_request:
+    paths:
+      - 'adapa/phoenix/**'
+      - '.github/workflows/adapa-phoenix-preflight.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows-syntax:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - shell: powershell
+        run: |
+          $tokens=$null; $errors=$null
+          [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path 'adapa/phoenix/phoenix.ps1').Path,[ref]$tokens,[ref]$errors)
+          if($errors.Count){$errors | Format-List; exit 1}
+          Write-Host 'PowerShell parser PASS; no host changes executed'
+      - shell: powershell
+        run: |
+          $root=Join-Path $env:RUNNER_TEMP 'phoenix-audit'
+          & powershell.exe -NoProfile -File adapa/phoenix/phoenix.ps1 -OutputRoot $root
+          $rc=$LASTEXITCODE
+          if($rc -notin @(0,3)){throw "Unexpected audit exit $rc"}
+          $dir=Get-ChildItem -LiteralPath $root -Directory | Select-Object -First 1
+          $receipt=Get-Content -LiteralPath (Join-Path $dir.FullName 'receipt.json') -Raw | ConvertFrom-Json
+          if($receipt.schema -ne 'adapa.phoenix.preflight/1' -or $receipt.mode -ne 'Audit' -or $receipt.actions.Count -ne 0 -or !$receipt.sections.cpu){throw 'Invalid audit receipt'}
+          if($receipt.readiness.status -notin @('HOLD','CONDITIONAL','PREFLIGHT_PASS')){throw 'Invalid readiness'}
+          $manifest=Import-Csv -LiteralPath (Join-Path $dir.FullName 'SHA256.csv')
+          foreach($row in $manifest){if((Get-FileHash -LiteralPath (Join-Path $dir.FullName $row.File)).Hash -ne $row.SHA256){throw 'Hash mismatch'}}
+          exit 0
+  linux-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - shell: bash
+        run: |
+          bash -n adapa/phoenix/phoenix-live.sh
+          mkdir -p "$RUNNER_TEMP/phoenix"
+          bash adapa/phoenix/phoenix-live.sh "$RUNNER_TEMP/phoenix"
+          cd "$RUNNER_TEMP"/phoenix/phoenix-live-*
+          sha256sum -c SHA256SUMS
+
+  workload-recovery-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m unittest discover -s adapa/phoenix -p 'test_*.py' -v
+      - run: python adapa/phoenix/workload_recovery.py
+  msi-candidate:
+    needs: [windows-syntax, linux-smoke, workload-recovery-tests]
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - shell: pwsh
+        working-directory: adapa/phoenix
+        run: |
+          dotnet tool install wix --version 4.0.6 --tool-path "$env:RUNNER_TEMP/wix"
+          if($LASTEXITCODE){exit $LASTEXITCODE}
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          & "$env:RUNNER_TEMP/wix/wix.exe" build -arch x64 Package.wxs -o dist/ADAPA-PHOENIX-x64.msi
+          if($LASTEXITCODE){exit $LASTEXITCODE}
+          $msi=(Resolve-Path dist/ADAPA-PHOENIX-x64.msi).Path
+          $p=Start-Process msiexec.exe -ArgumentList @('/i', ('"'+$msi+'"'), '/qn','/norestart') -Wait -PassThru
+          if($p.ExitCode -ne 0){throw "Install failed: $($p.ExitCode)"}
+          $root=Join-Path $env:ProgramFiles 'MatVerse/ADAPA-PHOENIX'
+          if(!(Test-Path (Join-Path $root 'phoenix.ps1'))){throw 'Installed file missing'}
+          $p=Start-Process msiexec.exe -ArgumentList @('/x', ('"'+$msi+'"'), '/qn','/norestart') -Wait -PassThru
+          if($p.ExitCode -ne 0){throw "Uninstall failed: $($p.ExitCode)"}
+          if(Test-Path (Join-Path $root 'phoenix.ps1')){throw 'Uninstall left package payload'}
+          $hash=(Get-FileHash $msi -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  ADAPA-PHOENIX-x64.msi" | Set-Content -Encoding ascii dist/SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ADAPA-PHOENIX-x64-unsigned-candidate
+          path: |
+            adapa/phoenix/dist/ADAPA-PHOENIX-x64.msi
+            adapa/phoenix/dist/SHA256SUMS
+          if-no-files-found: error
