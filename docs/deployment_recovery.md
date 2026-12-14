@@ -1,5 +1,8 @@
 # MatVerse deployment recovery runbook
 
+> Historical recovery workflow. For ADAPA use the [preflight-gated adapter](../adapa/phoenix/README.md). The legacy script can delete its working clone, rewrite Dockerfiles, and create unverified fallback dependencies; never run it automatically on valuable worktrees. Its original inventory and command runner are reused by the new adapter.
+
+
 This runbook captures the failed Kilo deployment recovery flow for the Sober Machine repository.
 
 ## Failed deployment targets
