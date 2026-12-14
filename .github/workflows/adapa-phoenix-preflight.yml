@@ -49,3 +49,39 @@ jobs:
           bash adapa/phoenix/phoenix-live.sh "$RUNNER_TEMP/phoenix"
           cd "$RUNNER_TEMP"/phoenix/phoenix-live-*
           sha256sum -c SHA256SUMS
+
+  msi-candidate:
+    needs: [windows-syntax, linux-smoke]
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - shell: pwsh
+        working-directory: adapa/phoenix
+        run: |
+          dotnet tool install wix --version 4.0.6 --tool-path "$env:RUNNER_TEMP/wix"
+          if($LASTEXITCODE){exit $LASTEXITCODE}
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          & "$env:RUNNER_TEMP/wix/wix.exe" build -arch x64 Package.wxs -o dist/ADAPA-PHOENIX-x64.msi
+          if($LASTEXITCODE){exit $LASTEXITCODE}
+          $msi=(Resolve-Path dist/ADAPA-PHOENIX-x64.msi).Path
+          $p=Start-Process msiexec.exe -ArgumentList @('/i', ('"'+$msi+'"'), '/qn','/norestart') -Wait -PassThru
+          if($p.ExitCode -ne 0){throw "Install failed: $($p.ExitCode)"}
+          $root=Join-Path $env:ProgramFiles 'MatVerse/ADAPA-PHOENIX'
+          if(!(Test-Path (Join-Path $root 'phoenix.ps1'))){throw 'Installed file missing'}
+          $p=Start-Process msiexec.exe -ArgumentList @('/x', ('"'+$msi+'"'), '/qn','/norestart') -Wait -PassThru
+          if($p.ExitCode -ne 0){throw "Uninstall failed: $($p.ExitCode)"}
+          if(Test-Path (Join-Path $root 'phoenix.ps1')){throw 'Uninstall left package payload'}
+          $hash=(Get-FileHash $msi -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  ADAPA-PHOENIX-x64.msi" | Set-Content -Encoding ascii dist/SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ADAPA-PHOENIX-x64-unsigned-candidate
+          path: |
+            adapa/phoenix/dist/ADAPA-PHOENIX-x64.msi
+            adapa/phoenix/dist/SHA256SUMS
+          if-no-files-found: error
