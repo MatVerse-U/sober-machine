@@ -50,8 +50,19 @@ jobs:
           cd "$RUNNER_TEMP"/phoenix/phoenix-live-*
           sha256sum -c SHA256SUMS
 
+  workload-recovery-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m unittest discover -s adapa/phoenix -p 'test_*.py' -v
+      - run: python adapa/phoenix/workload_recovery.py
   msi-candidate:
-    needs: [windows-syntax, linux-smoke]
+    needs: [windows-syntax, linux-smoke, workload-recovery-tests]
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
