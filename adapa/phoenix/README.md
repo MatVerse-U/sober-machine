@@ -20,3 +20,14 @@ Independent local-first preflight implementation. Public source preview; no pers
 
 ## Distribution
 Download the source from this public branch or use the CI artifact when available. Run the audit launcher after reviewing the source. Windows MSI packaging is a CI candidate, not a signed or certified release. No network service is started automatically.
+
+## Existing Sober Machine corpus — workload recovery
+The adapter imports the original six workload definitions and bounded command runner directly from `../../scripts/fix_failed_deployments.py`. No duplicate inventory. See [legacy runbook](../../docs/deployment_recovery.md).
+
+From repository root:
+```bash
+python adapa/phoenix/workload_recovery.py
+python adapa/phoenix/workload_recovery.py --app iqg
+python -m unittest discover -s adapa/phoenix -p "test_*.py"
+```
+These plans/tests need no network or Docker build. Actual diagnosis requires a recent hashed Windows Audit receipt marked PREFLIGHT_PASS, git/docker, a disposable isolated builder without secrets, one selected workload and explicit `--execute --authorize-external-build --receipt PATH`. Hash is integrity only, not authenticity or host binding; the operator must ensure the receipt is from the same host. Build disables network for RUN steps; clone/base-image retrieval still uses external services. No existing directory is deleted, no original Dockerfile overwritten, no dependency guessed, no commit pushed. Source changes are manual review. Linux gate interoperability pending. See original runbook for historical techniques, not default operations.
